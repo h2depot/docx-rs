@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 pub struct WordParts<'a> {
     pub main: Document<'a>,
     pub styles: Option<(&'a str, Document<'a>)>,
+    pub numbering: Option<(&'a str, Document<'a>)>,
     pub theme: Option<(&'a str, Document<'a>)>,
 }
 const DRAW: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
@@ -52,6 +53,7 @@ impl DocxPackage {
         Ok(WordParts {
             main: self.xml(&self.main_part)?,
             styles: self.word_related("styles", "styles")?,
+            numbering: self.word_related("numbering", "numbering")?,
             theme: self.word_related("theme", "theme")?,
         })
     }
@@ -155,6 +157,11 @@ impl WordParts<'_> {
                     })
             })
             .map(WordNode)
+    }
+    pub fn numbering_root(&self) -> Option<WordNode<'_>> {
+        self.numbering
+            .as_ref()
+            .map(|(_, d)| WordNode(d.root_element()))
     }
     pub fn styles_root(&self) -> Option<WordNode<'_>> {
         self.styles
