@@ -62,6 +62,40 @@ impl DocxPackage {
 #[derive(Clone, Copy)]
 pub struct WordNode<'a>(Node<'a, 'a>);
 impl<'a> WordNode<'a> {
+    pub fn elements(self) -> impl Iterator<Item = Self> + 'a {
+        self.0.children().filter(|n| n.is_element()).map(Self)
+    }
+    pub fn is_word(self) -> bool {
+        matches!(
+            self.0.tag_name().namespace(),
+            Some(WORD_NS | STRICT_WORD_NS)
+        )
+    }
+    pub fn raw(self) -> &'a str {
+        &self.0.document().input_text()[self.range()]
+    }
+    pub fn visible_text(self) -> String {
+        self.0
+            .descendants()
+            .filter(|n| {
+                n.is_element()
+                    && n.tag_name().name() == "t"
+                    && matches!(n.tag_name().namespace(), Some(WORD_NS | STRICT_WORD_NS))
+            })
+            .filter_map(|n| n.text())
+            .flat_map(str::chars)
+            .take(120)
+            .collect()
+    }
+    pub fn qualified_name(self) -> &'a str {
+        self.raw()[1..]
+            .split(|c: char| c.is_whitespace() || c == '/' || c == '>')
+            .next()
+            .unwrap_or("")
+    }
+    pub fn replace_content(self, content: &str) -> Result<String, PackageError> {
+        super::patch::inner(self.0, content)
+    }
     pub fn name(self) -> &'a str {
         self.0.tag_name().name()
     }

@@ -565,3 +565,4 @@ mod tests {
     }
 }
 pub mod word;
+pub mod patch;
