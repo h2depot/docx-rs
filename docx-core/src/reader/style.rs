@@ -34,7 +34,7 @@ impl ElementReader for Style {
                     let e = XMLElement::from_str(&name.local_name).unwrap();
                     match e {
                         XMLElement::Name => {
-                            style = style.name(attributes[0].value.clone());
+                            style = style.name(read_val(&attributes).ok_or(ReaderError::XMLReadError)?);
                             continue;
                         }
                         XMLElement::BasedOn => {

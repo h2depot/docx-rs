@@ -3,6 +3,7 @@ mod documents;
 mod errors;
 mod escape;
 mod macros;
+pub mod package;
 mod reader;
 mod types;
 pub mod xml;
