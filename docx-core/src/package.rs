@@ -564,3 +564,4 @@ mod tests {
         assert!(p.diagnostics.iter().any(|d| d.contains("missing.jpg")));
     }
 }
+pub mod word;
