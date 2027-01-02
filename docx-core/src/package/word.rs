@@ -1,8 +1,10 @@
 //! Read-only WordprocessingML views. Keep lexical values and part-relative ranges.
 //! No writer defaults, layout decisions or application-specific identifiers.
 mod objects;
+mod review;
 use super::{DocxPackage, PackageError, STRICT_WORD_NS, WORD_NS};
 pub use objects::*;
+pub use review::comments_root;
 use roxmltree::{Document, Node};
 use std::collections::BTreeMap;
 
@@ -85,6 +87,15 @@ impl DocxPackage {
         rel.resolved
             .as_deref()
             .filter(|p| self.parts.contains_key(*p))
+    }
+    pub fn even_and_odd_headers(&self) -> Result<bool, PackageError> {
+        Ok(self
+            .word_related("settings", "settings")?
+            .is_some_and(|(_, doc)| {
+                WordNode(doc.root_element())
+                    .child("evenAndOddHeaders")
+                    .is_some_and(WordNode::on)
+            }))
     }
     pub fn word_parts(&self) -> Result<WordParts<'_>, PackageError> {
         Ok(WordParts {
