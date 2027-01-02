@@ -1,6 +1,8 @@
 //! Read-only WordprocessingML views. Keep lexical values and part-relative ranges.
 //! No writer defaults, layout decisions or application-specific identifiers.
+mod objects;
 use super::{DocxPackage, PackageError, STRICT_WORD_NS, WORD_NS};
+pub use objects::*;
 use roxmltree::{Document, Node};
 use std::collections::BTreeMap;
 
