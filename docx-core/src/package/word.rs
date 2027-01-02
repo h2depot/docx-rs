@@ -1,5 +1,7 @@
 //! Read-only WordprocessingML views. Keep lexical values and part-relative ranges.
 //! No writer defaults, layout decisions or application-specific identifiers.
+mod advanced;
+pub use advanced::{ContentControl, Ruby};
 mod objects;
 mod review;
 use super::{DocxPackage, PackageError, STRICT_WORD_NS, WORD_NS};
