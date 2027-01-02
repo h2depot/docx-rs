@@ -4,6 +4,18 @@ use super::{DocxPackage, PackageError, STRICT_WORD_NS, WORD_NS};
 use roxmltree::{Document, Node};
 use std::collections::BTreeMap;
 
+pub fn parse_main(input: &str) -> Result<Document<'_>, PackageError> {
+    super::xml(input.as_bytes(), "Word main part", 400000)
+}
+pub fn main_body<'a>(doc: &'a Document<'a>) -> Option<WordNode<'a>> {
+    WordNode(doc.root_element()).child("body")
+}
+
+pub fn story_root<'a>(doc: &'a Document<'a>) -> Option<WordNode<'a>> {
+    let root = WordNode(doc.root_element());
+    (root.is_word() && matches!(root.name(), "hdr" | "ftr")).then_some(root)
+}
+
 pub struct WordParts<'a> {
     pub main: Document<'a>,
     pub styles: Option<(&'a str, Document<'a>)>,
@@ -48,6 +60,29 @@ impl DocxPackage {
             )));
         }
         Ok(Some((path, doc)))
+    }
+    pub fn story_part(&self, reference: WordNode<'_>) -> Option<&str> {
+        let role = match reference.name() {
+            "headerReference" => "header",
+            "footerReference" => "footer",
+            _ => return None,
+        };
+        let rel = self
+            .relationships
+            .get(&self.main_part)?
+            .get(reference.relationship_id()?)?;
+        let (prefix, kind) = rel.kind.rsplit_once('/')?;
+        if !matches!(
+            prefix,
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+                | "http://purl.oclc.org/ooxml/officeDocument/relationships"
+        ) || kind != role
+        {
+            return None;
+        }
+        rel.resolved
+            .as_deref()
+            .filter(|p| self.parts.contains_key(*p))
     }
     pub fn word_parts(&self) -> Result<WordParts<'_>, PackageError> {
         Ok(WordParts {
@@ -106,6 +141,81 @@ impl<'a> WordNode<'a> {
         self.0
             .attribute((self.0.tag_name().namespace()?, key))
             .or_else(|| self.0.attribute(key))
+    }
+    /// Section properties attached to a paragraph, or the final body.
+    pub fn section_properties(self) -> Option<Self> {
+        match self.name() {
+            "p" => self.child("pPr")?.child("sectPr"),
+            "body" => self.child("sectPr"),
+            _ => None,
+        }
+    }
+    pub fn relationship_id(self) -> Option<&'a str> {
+        [
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+            "http://purl.oclc.org/ooxml/officeDocument/relationships",
+        ]
+        .into_iter()
+        .find_map(|ns| self.0.attribute((ns, "id")))
+    }
+    /// Patch Word attributes without rewriting extension attributes or children.
+    pub fn with_attributes(self, attrs: &[(&str, String)]) -> Result<String, PackageError> {
+        let ns = self
+            .0
+            .tag_name()
+            .namespace()
+            .filter(|_| self.is_word())
+            .ok_or_else(|| PackageError::Invalid("Expected Word element".into()))?;
+        let mut edits = vec![];
+        let mut extra = String::new();
+        let prefix = self.0.lookup_prefix(ns);
+        let mut fresh = "wpAttr".to_owned();
+        while self.0.lookup_namespace_uri(Some(&fresh)).is_some() {
+            fresh.push('_');
+        }
+        for (name, value) in attrs {
+            if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphabetic()) {
+                return Err(PackageError::Invalid("Invalid Word attribute".into()));
+            }
+            let value = super::patch::escape(value).replace('\'', "&apos;");
+            if let Some(a) = self
+                .0
+                .attribute_node((ns, *name))
+                .or_else(|| self.0.attribute_node(*name))
+            {
+                let r = a.range_value();
+                let start = self.range().start;
+                edits.push((r.start - start..r.end - start, value));
+            } else {
+                if extra.is_empty() && prefix.is_none() {
+                    extra.push_str(&format!(r#" xmlns:{fresh}="{ns}""#));
+                }
+                extra.push_str(&format!(
+                    r#" {}:{name}="{value}""#,
+                    prefix.unwrap_or(&fresh)
+                ));
+            }
+        }
+        let pos = self.qualified_name().len() + 1;
+        edits.push((pos..pos, extra));
+        super::patch::splice(self.raw(), edits)
+    }
+    pub fn without_attribute(self, name: &str) -> Result<String, PackageError> {
+        let Some(a) = self
+            .0
+            .tag_name()
+            .namespace()
+            .and_then(|ns| self.0.attribute_node((ns, name)))
+            .or_else(|| self.0.attribute_node(name))
+        else {
+            return Ok(self.raw().into());
+        };
+        let r = a.range();
+        let offset = self.range().start;
+        super::patch::splice(
+            self.raw(),
+            vec![(r.start - offset..r.end - offset, String::new())],
+        )
     }
     pub fn paragraph_id(self) -> Option<&'a str> {
         self.0.attribute((
@@ -176,7 +286,7 @@ pub struct ThemeScheme {
 }
 impl WordParts<'_> {
     pub fn body(&self) -> Option<WordNode<'_>> {
-        WordNode(self.main.root_element()).child("body")
+        main_body(&self.main)
     }
     pub fn paragraphs(&self) -> impl Iterator<Item = WordNode<'_>> {
         let ns = self.main.root_element().tag_name().namespace().unwrap();
